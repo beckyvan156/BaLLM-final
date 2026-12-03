@@ -54,7 +54,7 @@ The knowledge graph informs the prior distributions in a Bayesian hierarchical l
 
 The knowledge graph is built through a multi-stage LLM pipeline designed for accuracy and reproducibility.
 
-1. **Gemini 1.5 Flash** answers a set of structured questions about each candidate gene-antibiotic relationship, producing an initial assessment of whether and how strongly a gene contributes to resistance.
+1. **Gemini 2.0 Flash** answers a set of structured questions about each candidate gene-antibiotic relationship, producing an initial assessment of whether and how strongly a gene contributes to resistance.
 2. **DeepSeek** independently validates and scores each relationship, providing a second layer of evaluation.
 3. Evidence scores are reconciled into a final five-level classification:
    - **Strong** (score = 3) -- Consistent, well-established resistance mechanism
