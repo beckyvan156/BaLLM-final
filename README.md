@@ -30,6 +30,7 @@ BaLLM/
 ├── code/
 │   ├── bayesian_logistic_modeling.py       # BaLLM-Model: priors, model fitting, prediction
 │   ├── reproduce_results.py                # Recomputes the reported performance and statistical tests
+│   ├── plot_accuracy_figures.py            # Supplementary accuracy figures
 │   ├── mcmc_diagnostics.py                 # Convergence diagnostics for the samplers
 │   ├── simulation_logistic_regression.py   # Simulation study of the logistic regression framework
 │   ├── gemini_deepseek_KGmatrix.py         # BaLLM-KG: evidence grading of Gemini output with DeepSeek-R1
@@ -40,7 +41,7 @@ BaLLM/
 │   └── examples/
 │       └── load_and_run_model.ipynb        # Applying the pre-trained models to new data
 ├── gemini_openai_prompt/                   # Query scripts and prompts for Gemini and OpenAI
-├── data/                                   # Held-out Antibiogram test sets; bacteremia and ARIsolate genotype and phenotype files
+├── data/                                   # Antibiogram training and test sets; bacteremia and ARIsolate genotype and phenotype files
 ├── results/
 │   ├── final_kg.csv                        # BaLLM-KG (2,598 gene-antibiotic associations)
 │   ├── reproduce/                          # Output of reproduce_results.py
@@ -98,7 +99,7 @@ results_df = evaluate_all_antibiotics(
 
 | Input | Location |
 |---|---|
-| Held-out Antibiogram test sets, one pair of files per antibiotic (`{antibiotic}_X_test_valid_labeled.csv`, `{antibiotic}_y_test_labeled.csv`) | `data/` in this repository |
+| Held-out Antibiogram test sets, one pair of files per antibiotic (`{antibiotic}_X_test_valid_labeled.csv`, `{antibiotic}_y_test_labeled.csv`); the matching training sets are in the same folder | `data/` in this repository |
 | Trained models for 29 antibiotics (`{antibiotic}_gene_strength.csv`, `{antibiotic}_logistic_model.pkl`, `{antibiotic}_posterior_params_2.5.npz`) | Zenodo, [10.5281/zenodo.22572751](https://doi.org/10.5281/zenodo.22572751); unzip into `results/KG model parameters/` |
 
 **Run**
@@ -119,9 +120,9 @@ python code/reproduce_results.py
 **Notes**
 
 - The 80/20 train and test split uses a fixed seed (`random_state=42`), so the test sets are fixed.
-- The models are fitted by `run_model_for_all_antibiotics` in `code/bayesian_logistic_modeling.py`. The MCMC chains were not seeded, so refitting gives posteriors that are numerically close to, but not identical with, the saved ones. The saved posterior draws reproduce the reported values exactly.
+- To refit the models from the training sets in `data/`, run `python code/bayesian_logistic_modeling.py --out results/refit` (add `--antibiotics doripenem` for a single antibiotic, or `--seed 1` for a repeatable fit). The deposited models were fitted without a random seed, so a refit gives posteriors that are numerically close to, but not identical with, the deposited ones. The deposited posterior samples reproduce the reported values exactly.
 - The genotype and phenotype files of the two external datasets (bacteremia: `Shelburne_VAMP.csv`, `Shelburne_phenotype.csv`; ARIsolate: `ARIsolateBank_VAMP.csv`, `ARIsolateBank_phenotype.csv`) are in `data/`. To repeat the external comparison as well, run `python code/reproduce_results.py --external-dir data`, which also writes `external_Shelburne.csv` and `external_ARIsolateBank.csv`.
-- The supplementary accuracy plots in `code/bayesian_logistic_modeling.py` read `results/reproduce/table2_metrics_and_tests.csv`. The accuracies of the NUTS sampler are stored in `results/nuts_full_constraint_accuracy.csv`; the NUTS posterior draws were not saved.
+- The supplementary accuracy figures are drawn by `code/plot_accuracy_figures.py`, which reads `results/reproduce/table2_metrics_and_tests.csv`. The accuracies of the NUTS sampler are stored in `results/nuts_full_constraint_accuracy.csv`; the NUTS posterior draws were not saved.
 
 ---
 
@@ -129,7 +130,8 @@ python code/reproduce_results.py
 
 | Script | Description |
 |---|---|
-| `bayesian_logistic_modeling.py` | Core Bayesian hierarchical model implementation. Defines ordered priors informed by LLM evidence scores, supports both NUTS and RWMH (Metropolis) samplers via PyMC. Includes data preparation, model fitting, and posterior prediction. |
+| `bayesian_logistic_modeling.py` | BaLLM-Model. For each antibiotic, fits logistic regression and the hierarchical Bayesian logistic regression with priors from BaLLM-KG on the training set (PyMC; RWMH or NUTS sampler; three prior settings), reports test accuracy and saves the fitted models. |
+| `plot_accuracy_figures.py` | Draws the supplementary accuracy figures from the output of `reproduce_results.py`. |
 | `gemini_deepseek_KGmatrix.py` | Builds BaLLM-KG. Removes Gemini responses that state no relationship, grades each remaining evidence text with DeepSeek-R1 (8b, with 14b for unresolved outputs) as Strong (3), Moderate (2), Weak (1), None (0) or Against (-1), and writes `final_kg.csv`. |
 | `openai_deepseek_KGmatrix.py` | Builds the comparison knowledge graph from OpenAI o3 responses with the same grading steps. |
 | `gemini_openai_prompt/gemini_grounding.py`, `gemini_openai_prompt/openai_grounding.py` | Send the gene-antibiotic query to Gemini 2.0 Flash (with Google Search grounding) and to OpenAI o3. |
