@@ -40,7 +40,7 @@ BaLLM/
 │   └── examples/
 │       └── load_and_run_model.ipynb        # Applying the pre-trained models to new data
 ├── gemini_openai_prompt/                   # Query scripts and prompts for Gemini and OpenAI
-├── data/                                   # Held-out Antibiogram test sets (one pair of files per antibiotic)
+├── data/                                   # Held-out Antibiogram test sets; bacteremia and ARIsolate genotype and phenotype files
 ├── results/
 │   ├── final_kg.csv                        # BaLLM-KG (2,598 gene-antibiotic associations)
 │   ├── reproduce/                          # Output of reproduce_results.py
@@ -120,7 +120,7 @@ python code/reproduce_results.py
 
 - The 80/20 train and test split uses a fixed seed (`random_state=42`), so the test sets are fixed.
 - The models are fitted by `run_model_for_all_antibiotics` in `code/bayesian_logistic_modeling.py`. The MCMC chains were not seeded, so refitting gives posteriors that are numerically close to, but not identical with, the saved ones. The saved posterior draws reproduce the reported values exactly.
-- The external datasets are not distributed here. To repeat the external comparison, pass the folder that holds the genotype and phenotype files: `python code/reproduce_results.py --external-dir /path/to/data`.
+- The genotype and phenotype files of the two external datasets (bacteremia: `Shelburne_VAMP.csv`, `Shelburne_phenotype.csv`; ARIsolate: `ARIsolateBank_VAMP.csv`, `ARIsolateBank_phenotype.csv`) are in `data/`. To repeat the external comparison as well, run `python code/reproduce_results.py --external-dir data`, which also writes `external_Shelburne.csv` and `external_ARIsolateBank.csv`.
 - The supplementary accuracy plots in `code/bayesian_logistic_modeling.py` read `results/reproduce/table2_metrics_and_tests.csv`. The accuracies of the NUTS sampler are stored in `results/nuts_full_constraint_accuracy.csv`; the NUTS posterior draws were not saved.
 
 ---
