@@ -89,6 +89,41 @@ results_df = evaluate_all_antibiotics(
 
 ---
 
+## Reproducing the Reported Results
+
+`code/reproduce_results.py` recomputes the reported performance from saved files. No result is typed into the script.
+
+**Inputs**
+
+| Input | Location |
+|---|---|
+| Held-out Antibiogram test sets, one pair of files per antibiotic (`{antibiotic}_X_test_valid_labeled.csv`, `{antibiotic}_y_test_labeled.csv`) | `data/` in this repository |
+| Trained models for 29 antibiotics (`{antibiotic}_gene_strength.csv`, `{antibiotic}_logistic_model.pkl`, `{antibiotic}_posterior_params_2.5.npz`) | Zenodo, [10.5281/zenodo.22572751](https://doi.org/10.5281/zenodo.22572751); unzip into `results/KG model parameters/` |
+
+**Run**
+
+```bash
+pip install -r requirements.txt
+python code/reproduce_results.py
+```
+
+**Outputs** (written to `results/reproduce/`)
+
+| File | Content |
+|---|---|
+| `table2_metrics_and_tests.csv` | Accuracy, sensitivity, specificity, F1, MCC and AUC of logistic regression and BaLLM-Model (RWMH) for each antibiotic, with the exact McNemar test, the DeLong test and paired bootstrap confidence intervals |
+| `table2_across_antibiotics.csv` | Wilcoxon signed-rank test across the 29 antibiotics for each metric |
+| `pooled_accuracy.csv` | Accuracy pooled over antibiotics, with a confidence interval from a bootstrap that resamples whole isolates |
+
+**Notes**
+
+- The 80/20 train and test split uses a fixed seed (`random_state=42`), so the test sets are fixed.
+- The models are fitted by `run_model_for_all_antibiotics` in `code/bayesian_logistic_modeling.py`. The MCMC chains were not seeded, so refitting gives posteriors that are numerically close to, but not identical with, the saved ones. The saved posterior draws reproduce the reported values exactly.
+- The external datasets are not distributed here. To repeat the external comparison, pass the folder that holds the genotype and phenotype files: `python code/reproduce_results.py --external-dir /path/to/data`.
+- The supplementary accuracy plots in `code/bayesian_logistic_modeling.py` read `results/reproduce/table2_metrics_and_tests.csv`. The accuracies of the NUTS sampler are stored in `results/nuts_full_constraint_accuracy.csv`; the NUTS posterior draws were not saved.
+
+---
+
 ## Code Description
 
 | Script | Description |
@@ -97,6 +132,8 @@ results_df = evaluate_all_antibiotics(
 | `gemini.py` | Processes LLM (Gemini) responses for knowledge graph construction. Handles structured question-answer extraction about gene-antibiotic resistance relationships. |
 | `gemini_deepseek_KGmatrix.py` | Multi-stage evidence scoring pipeline using both Gemini and DeepSeek LLMs. Validates and scores gene-antibiotic associations as Strong (3), Moderate (2), Weak (1), or Against (-1). |
 | `kg_using_card.py` / `kg_using_card_v2.py` | Constructs knowledge graphs from the CARD (Comprehensive Antibiotic Resistance Database) ontology for comparison with LLM-derived knowledge graphs. |
+| `reproduce_results.py` | Recomputes the reported performance of logistic regression and BaLLM-Model from the saved test sets and models, with paired statistical tests. |
+| `kg_grade_validation.py` / `card_ballm_concordance.py` / `kg_pipeline_summary.py` | Validation and summary of BaLLM-KG: agreement of the evidence grades with the observed data, concordance with CARD, and counts for each step of the pipeline. These need files that are not in the repository (CARD mapping files, raw Gemini output, training sets); see the header of each script. |
 | `logistic_regression.py` | Baseline logistic regression model with Monte Carlo simulations for performance comparison against the Bayesian approach. |
 | `neo4j.py` | Interface for storing and querying the knowledge graph in a Neo4j graph database. |
 
