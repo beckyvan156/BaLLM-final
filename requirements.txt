@@ -9,3 +9,4 @@ pytensor
 statsmodels
 networkx
 matplotlib-venn
+arviz

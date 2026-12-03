@@ -1,28 +1,45 @@
 # -*- coding: utf-8 -*-
 """
-Created on Wed Feb 19 12:41:36 2025
+Build BaLLM-KG: grade the Gemini evidence text of each gene-antibiotic pair with DeepSeek-R1.
 
-@author: becky
+Steps
+  1. Load the parsed Gemini responses (one evidence text per gene-antibiotic pair).
+  2. Remove pairs whose text contains a no-relationship phrase.
+  3. Grade each remaining text with deepseek-r1:8b into one of five categories
+     (strong, moderate, weak, no direct evidence, evidence against resistance).
+  4. Normalise the returned labels, remove "no direct evidence" pairs, and label outputs
+     that do not start with a category by keyword rules.
+  5. Re-prompt the outputs that are still unresolved with deepseek-r1:14b.
+  6. Write the evidence text labels (text_final_kg.csv) and the knowledge graph with ordinal
+     scores (final_kg.csv: strong 3, moderate 2, weak 1, none 0, against -1).
+
+Input : GEMINI_RESULTS (default gemini_results/gemini_results_parsed.json), the Gemini responses
+        collected with gemini_openai_prompt/gemini_grounding.py.
+Output: text_final_kg.csv and final_kg.csv in BALLM_OUT_DIR (default results/).
+The LLM calls are not deterministic, so a new run gives a similar but not identical graph;
+the graph used in the paper is the deposited final_kg.csv.
 """
 
 import json
-import pandas as pd
+import os
 import re
-import requests
 import subprocess
-import matplotlib.pyplot as plt
-from matplotlib_venn import venn2
 from collections import Counter
-import seaborn as sns
-import numpy as np
+
+import pandas as pd
+
+# ---- configuration (override with environment variables) ----
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Ollama-compatible endpoint that serves deepseek-r1:8b and deepseek-r1:14b
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
+OUT_DIR = os.environ.get("BALLM_OUT_DIR", os.path.join(REPO, "results"))
+INPUT_FILE = os.environ.get("GEMINI_RESULTS", os.path.join(REPO, "gemini_results", "gemini_results_parsed.json"))
 
 # Open and read the JSON file from gemini
-file_path = r'C:\Users\becky\OneDrive\Desktop\2023 summer intern\literature\CARD\gemini_results\gemini_results_parsed.json'
+file_path = INPUT_FILE
 with open(file_path, 'r') as file:
     data = json.load(file)
     
-data["amikacin_K03585"]['candidates']['items'][0]['content']['parts']['items'][0]['text']
-data["gentamicin_K18324"]['candidates']['items'][0]['content']['parts']['items'][0]['text']
 
 
 # filter data: only keep results that find resistance path
@@ -75,39 +92,6 @@ for i, (key, value) in enumerate(filtered_data.items()):
     print(f"Evidence Found: {value['candidates']['items'][0]['content']['parts']['items'][0]['text']}\n")
 
 
-
-
-
-
-
-# Define the curl command
-cmd = [
-    "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
-    "-H", "Content-Type: application/json",
-    "-d", '{"model": "deepseek-r1:8b", "prompt": "Why is the sky blue?"}'
-]
-
-# Run the curl command and capture output
-result = subprocess.run(cmd, capture_output=True, text=True)
-
-response_text = result.stdout.strip().split("\n")  # Split by new lines
-sentence_parts = []
-for line in response_text:
-    try:
-        data = json.loads(line)  # Convert each line to a dictionary
-        if "response" in data:
-            sentence_parts.append(data["response"])  # Collect words
-    except json.JSONDecodeError:
-        continue  # Skip invalid lines
-
-# Join words into a full sentence
-full_sentence = " ".join(sentence_parts)
-print("Reconstructed Sentence:", full_sentence)
-
-
-
-
-
 summarized_results = {}
 for key, value in filtered_data.items():
     try:
@@ -142,7 +126,7 @@ for key, value in filtered_data.items():
 
         # Construct the curl command to send the prompt to DeepSeek
         cmd = [
-            "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
+            "curl", "-X", "POST", OLLAMA_URL,
             "-H", "Content-Type: application/json",
             "-d", json.dumps({"model": "deepseek-r1:8b", "prompt": prompt})
         ]
@@ -174,9 +158,6 @@ for key, value in filtered_data.items():
         summarized_results[key] = "Error processing"  # Handle missing or malformed data
 
 
-
-
-
 filtered_summarized_results = {key: value for key, value in summarized_results.items() if not value.startswith("No")}
 filtered_summarized_results = {
     key: value.replace('"', '')
@@ -201,7 +182,6 @@ normalized_filtered_results = {
     key: value.replace("Answer : Strong", "Strong")
     for key, value in normalized_filtered_results.items()
 }
-
 
 
 # Fix word Moderate
@@ -285,9 +265,6 @@ for key, value in list(unclear_classification.items()):
         del unclear_classification[key]
 
 
-
-
-
 # reprocess unclear_classification using DeepSeek
 updated_unclear_classification = {}
 
@@ -320,7 +297,7 @@ for key in unclear_classification.keys():
 
         # Construct the curl command to send the prompt to DeepSeek
         cmd = [
-            "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
+            "curl", "-X", "POST", OLLAMA_URL,
             "-H", "Content-Type: application/json",
             "-d", json.dumps({"model": deepseek_model, "prompt": prompt})
         ]
@@ -373,11 +350,6 @@ updated_unclear_classification = {
 }
 
 
-
-
-
-
-
 combined_evidence = {**clear_classification, **updated_unclear_classification} 
 
 combined_evidence = {
@@ -385,11 +357,10 @@ combined_evidence = {
     for key, value in combined_evidence.items()
 }
 
-output_path = r"C:\Users\becky\OneDrive\Desktop\2023 summer intern\literature\CARD\results\text_final_kg.csv"
+output_path = os.path.join(OUT_DIR, "text_final_kg.csv")
 # Example: {'row1': {'col1': 1, 'col2': 2}, 'row2': {'col1': 3, 'col2': 4}}
 df = pd.DataFrame.from_dict(combined_evidence, orient='index')
 df.to_csv(output_path) 
-
 
 
 # Extract the first word from each value in combined_evidence (if the value is not empty)
@@ -397,7 +368,6 @@ first_words = [value.split()[0] for value in combined_evidence.values() if value
 
 # Count the frequency of each first word
 word_counts = Counter(first_words)
-
 
 
 # Create a list to hold our rows
@@ -429,242 +399,5 @@ final_KG = pd.DataFrame(rows)
 final_KG[['antibiotic', 'gene']] = final_KG['Key'].str.split('_', expand=True)
 
 
-output_path = r"C:\Users\becky\OneDrive\Desktop\2023 summer intern\literature\CARD\results\final_kg.csv"
+output_path = os.path.join(OUT_DIR, "final_kg.csv")
 final_KG.to_csv(output_path, index=False)  # Set index=False if you don't want the row numbers
-
-
-################## predict antibiogram data using keys_list ###########################
-
-# antiiogram
-antibiogram_gene=pd.read_csv('C:/Users/becky/OneDrive/Desktop/2023 summer intern/Data/purified_data/antibiogram_VAMP.csv')
-antibiogram_pheno=pd.read_csv('C:/Users/becky/OneDrive/Desktop/2023 summer intern/Data/purified_data/antibiogram_phenotype.csv')
-
-
-# Extract values before the dot (.) and create a new column "gene"
-antibiogram_gene['gene'] = antibiogram_gene['variants'].str.split('.').str[0]
-
-
-duplicates = antibiogram_gene[antibiogram_gene.duplicated(subset=['sample_id', 'gene'], keep=False)]
-antibiogram_gene = antibiogram_gene.drop_duplicates(subset=['sample_id', 'gene'])
-
-
-
-df_gene_kg = pd.merge(
-    antibiogram_gene,  # columns: sample_id, gene, ...
-    final_KG,         # columns: gene, antibiotic, Score, ...
-    on='gene',
-    how='inner'       # left OR inner??
-)
-
-
-
-df_avg_score = df_gene_kg.groupby(['sample_id', 'antibiotic'], as_index=False)['Score'].mean()
-
-
-predicted_pheno = pd.merge(
-    antibiogram_pheno, 
-    df_avg_score,
-    left_on=['sample_id', 'antibiotics'],  # matching keys in antibiogram_pheno
-    right_on=['sample_id', 'antibiotic'],    # matching keys in df_avg_score
-    how='left'  # Use left join so that combinations without evidence remain with NaN
-)
-
-
-
-# Compute group means
-group_means = predicted_pheno.groupby('phenotype')['Score'].mean()
-
-plt.figure(figsize=(8, 6))
-sns.boxplot(data=predicted_pheno, x='phenotype', y='Score', palette='Set2')
-
-# Add mean values below the boxes
-y_min = predicted_pheno['Score'].min()
-offset = (predicted_pheno['Score'].max() - y_min) * 0.1  # control spacing
-
-for i, (phenotype, mean_val) in enumerate(group_means.items()):
-    plt.text(i, y_min - offset, f'mean = {mean_val:.2f}', ha='center', va='top', fontsize=10, fontweight='bold')
-
-plt.title('Distribution of Score by Phenotype')
-plt.xlabel('Phenotype')
-plt.ylabel('Score')
-plt.ylim(y_min - 2 * offset, 3)  # extend y-axis to make space
-plt.tight_layout()
-plt.show()
-
-
-
-predicted_pheno['predicted_phenotype'] = np.where(
-    predicted_pheno['Score'] <= 2.4, 
-    'susceptible', 
-    'resistant'
-)
-
-
-
-correct_predictions = (predicted_pheno['phenotype'] == predicted_pheno['predicted_phenotype']).sum()
-total_samples = len(predicted_pheno)
-correct_predictions / total_samples
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Step 1: 
-# antibiogram_pheno contains sample_id and antibiotic names (resistance info)
-# antibiogram_gene contains sample_id and associated genes
-# keys_list contains known antibiotic-gene resistance pairs
-
-# Convert keys_list to a set for fast lookup
-keys_set = set(zip(keys_list['antibiotic'], keys_list['gene']))
-
-# Step 2: Prepare an empty list to store predictions
-predictions = []
-
-# Step 3: Iterate through each sample in antibiogram_pheno
-for _, row in antibiogram_pheno.iterrows():
-    sample_id = row['sample_id']  # Extract sample ID
-    antibiotic = row['antibiotics']  # Extract antibiotic name
-
-    # Find all genes associated with this sample_id from antibiogram_gene
-    sample_genes = antibiogram_gene[antibiogram_gene['sample_id'] == sample_id]['gene'].tolist()
-
-    # Check for matches in keys_set
-    matched_pairs = [(antibiotic, gene) for gene in sample_genes if (antibiotic, gene) in keys_set]
-    match_found = bool(matched_pairs)  # True if at least one match is found
-
-    # Store results
-    predictions.append({
-        'sample_id': sample_id,
-        'antibiotics': antibiotic,
-        'predicted_resistance': match_found,  # True if a match is found, False otherwise
-        'matched_keys': matched_pairs if matched_pairs else None,  # Store matched (antibiotic, gene) pairs
-        'num_matched_keys': len(matched_pairs)  # Count of matched keys
-    })
-
-
-# Convert predictions to a DataFrame
-predictions_df = pd.DataFrame(predictions)
-
-antibiogram_pheno = antibiogram_pheno.merge(predictions_df, on=['sample_id', 'antibiotics'], how='left')
-antibiogram_pheno['predicted_resistance']=antibiogram_pheno['predicted_resistance'].map({True: "resistant", False: "susceptible"})
-
-correct_predictions = (antibiogram_pheno['phenotype'] == antibiogram_pheno['predicted_resistance']).sum()
-total_samples = len(antibiogram_pheno)
-correct_predictions / total_samples
-
-
-file_path = r"C:\Users\becky\OneDrive\Desktop\2023 summer intern\literature\CARD\results\LLM_prediction_results.csv"
-antibiogram_pheno.to_csv(file_path, index=False) 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-#######################    Debug    ################################
-
-# Step 1 & 2: Filter the dataframe
-filtered_df = antibiogram_pheno[(antibiogram_pheno['num_matched_keys'] >= 30) & 
-                                (antibiogram_pheno['predicted_resistance'] == 'resistant')]
-
-
-# Step 3: Process each bacteria-antibiotic combination
-results = []
-
-for (bacteria, antibiotic), group in filtered_df.groupby(['bacteria', 'antibiotics']):
-    unique_phenotypes = group['phenotype'].unique()
-    
-    if len(unique_phenotypes) == 2:  # Ensure both susceptible and resistant exist
-        susceptible_genes = set()
-        resistant_genes = set()
-        
-        for phenotype, subset in group.groupby('phenotype'):
-            union_genes = set()
-            for keys in subset['matched_keys']:
-                if isinstance(keys, str):
-                    keys = eval(keys)  # Convert string representation of list to actual list
-                union_genes.update(keys)
-            
-            if phenotype == 'susceptible':
-                susceptible_genes = union_genes
-            else:
-                resistant_genes = union_genes
-        
-        # Step 6: Identify unique and overlapping genes
-        unique_to_susceptible = susceptible_genes - resistant_genes
-        unique_to_resistant = resistant_genes - susceptible_genes
-        overlapping_genes = susceptible_genes & resistant_genes
-        
-        results.append([bacteria, antibiotic, list(unique_to_susceptible), list(unique_to_resistant), list(overlapping_genes)])
-
-# Create the final dataframe
-final_df = pd.DataFrame(results, columns=['bacteria', 'antibiotics', 'unique_to_susceptible', 'unique_to_resistant', 'overlapping_genes'])
-
-
-# Step 7: Draw Venn Diagrams for each bacteria-antibiotic combination
-for index, row in final_df.iterrows():
-    plt.figure(figsize=(10,10))
-    venn_diagram = venn2([set(row['unique_to_susceptible']), set(row['unique_to_resistant'])], 
-                         set_labels=('Susceptible Genes', 'Resistant Genes'))
-    
-    # Annotate unique susceptible genes
-    if venn_diagram.get_label_by_id('10'):
-        venn_diagram.get_label_by_id('10').set_text("\n".join(map(str, row['unique_to_susceptible'])))  # Convert to string
-    
-    # Annotate unique resistant genes
-    if venn_diagram.get_label_by_id('01'):
-        venn_diagram.get_label_by_id('01').set_text("\n".join(map(str, row['unique_to_resistant'])))  # Convert to string
-    
-    plt.title(f"{row['bacteria']} - {row['antibiotics']}")
-    plt.show()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

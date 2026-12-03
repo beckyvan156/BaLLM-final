@@ -1,6 +1,8 @@
-###(gemini) zhanxw@PDS-558623 gemini.api % pwd
-# /Users/zhanxw/temp/gemini.api
-# conda env: gemini
+"""Query Gemini 2.0 Flash with Google Search grounding for every gene-antibiotic pair.
+
+Inputs (working directory): antibiotics_data.csv, genotype_data.csv. Set GOOGLE_API_KEY.
+Output: gemini_results.json (one response per pair; the file also serves as a cache).
+"""
 import json
 
 def show_json(obj):
@@ -64,7 +66,6 @@ def main():
     
     client = genai.Client(http_options={'api_version': 'v1alpha'})
 
-    MODEL = 'gemini-2.0-flash-exp'
 
     # response = client.models.generate_content(
     #     model='gemini-2.0-flash',

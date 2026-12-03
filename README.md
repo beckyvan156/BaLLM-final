@@ -28,23 +28,24 @@ On external validation datasets, BaLLM with RWMH sampling substantially outperfo
 ```
 BaLLM/
 ├── code/
-│   ├── bayesian_logistic_modeling.py   # Core Bayesian hierarchical model
-│   ├── gemini.py                       # LLM response processing
-│   ├── gemini_tune.py                  # LLM parameter tuning
-│   ├── gemini_deepseek_KGmatrix.py     # Multi-stage evidence scoring
-│   ├── kg_using_card.py                # CARD ontology KG construction
-│   ├── kg_using_card_v2.py             # CARD KG construction (v2)
-│   ├── logistic_regression.py          # Baseline logistic regression
-│   ├── neo4j.py                        # Neo4j graph database interface
+│   ├── bayesian_logistic_modeling.py       # BaLLM-Model: priors, model fitting, prediction
+│   ├── reproduce_results.py                # Recomputes the reported performance and statistical tests
+│   ├── mcmc_diagnostics.py                 # Convergence diagnostics for the samplers
+│   ├── simulation_logistic_regression.py   # Simulation study of the logistic regression framework
+│   ├── gemini_deepseek_KGmatrix.py         # BaLLM-KG: evidence grading of Gemini output with DeepSeek-R1
+│   ├── openai_deepseek_KGmatrix.py         # Comparison knowledge graph from OpenAI o3 output
+│   ├── kg_grade_validation.py              # Evidence grades versus observed data and CARD
+│   ├── card_ballm_concordance.py           # Concordance of BaLLM-KG with CARD
+│   ├── kg_pipeline_summary.py              # Counts for each step of the BaLLM-KG pipeline
 │   └── examples/
-│       └── load_and_run_model.ipynb    # Quick start notebook
-├── gemini_openai_prompt                # prompts used for gemini and openai;
+│       └── load_and_run_model.ipynb        # Applying the pre-trained models to new data
+├── gemini_openai_prompt/                   # Query scripts and prompts for Gemini and OpenAI
+├── data/                                   # Held-out Antibiogram test sets (one pair of files per antibiotic)
 ├── results/
-│   ├── final_kg.csv                    # Knowledge graph (2,598 associations)
-│   └── KG model parameters/            # Pre-trained model files (29 antibiotics)
-├── data/                               # Input datasets
-├── manuscript/                         # Paper figures
-├── docs/                               # GitHub Pages site
+│   ├── final_kg.csv                        # BaLLM-KG (2,598 gene-antibiotic associations)
+│   ├── reproduce/                          # Output of reproduce_results.py
+│   └── KG model parameters/                # Pre-trained models (download from Zenodo, see below)
+├── docs/                                   # GitHub Pages site
 ├── requirements.txt
 ├── LICENSE
 └── README.md
@@ -129,13 +130,13 @@ python code/reproduce_results.py
 | Script | Description |
 |---|---|
 | `bayesian_logistic_modeling.py` | Core Bayesian hierarchical model implementation. Defines ordered priors informed by LLM evidence scores, supports both NUTS and RWMH (Metropolis) samplers via PyMC. Includes data preparation, model fitting, and posterior prediction. |
-| `gemini.py` | Processes LLM (Gemini) responses for knowledge graph construction. Handles structured question-answer extraction about gene-antibiotic resistance relationships. |
-| `gemini_deepseek_KGmatrix.py` | Multi-stage evidence scoring pipeline using both Gemini and DeepSeek LLMs. Validates and scores gene-antibiotic associations as Strong (3), Moderate (2), Weak (1), or Against (-1). |
-| `kg_using_card.py` / `kg_using_card_v2.py` | Constructs knowledge graphs from the CARD (Comprehensive Antibiotic Resistance Database) ontology for comparison with LLM-derived knowledge graphs. |
+| `gemini_deepseek_KGmatrix.py` | Builds BaLLM-KG. Removes Gemini responses that state no relationship, grades each remaining evidence text with DeepSeek-R1 (8b, with 14b for unresolved outputs) as Strong (3), Moderate (2), Weak (1), None (0) or Against (-1), and writes `final_kg.csv`. |
+| `openai_deepseek_KGmatrix.py` | Builds the comparison knowledge graph from OpenAI o3 responses with the same grading steps. |
+| `gemini_openai_prompt/gemini_grounding.py`, `gemini_openai_prompt/openai_grounding.py` | Send the gene-antibiotic query to Gemini 2.0 Flash (with Google Search grounding) and to OpenAI o3. |
+| `mcmc_diagnostics.py` | Convergence diagnostics (R-hat, effective sample size, trace plots) for the NUTS and Metropolis samplers. |
+| `simulation_logistic_regression.py` | Simulation study: data are generated from a logistic model with known coefficients and refitted 500 times; reports bias, coverage and AUC. |
 | `reproduce_results.py` | Recomputes the reported performance of logistic regression and BaLLM-Model from the saved test sets and models, with paired statistical tests. |
 | `kg_grade_validation.py` / `card_ballm_concordance.py` / `kg_pipeline_summary.py` | Validation and summary of BaLLM-KG: agreement of the evidence grades with the observed data, concordance with CARD, and counts for each step of the pipeline. These need files that are not in the repository (CARD mapping files, raw Gemini output, training sets); see the header of each script. |
-| `logistic_regression.py` | Baseline logistic regression model with Monte Carlo simulations for performance comparison against the Bayesian approach. |
-| `neo4j.py` | Interface for storing and querying the knowledge graph in a Neo4j graph database. |
 
 ---
 
@@ -153,7 +154,7 @@ The knowledge graph ([`results/final_kg.csv`](results/final_kg.csv)) contains 2,
 
 ## Pre-trained Models
 
-The [`results/KG model parameters/`](results/KG%20model%20parameters/) directory contains pre-trained models for 29 antibiotics. For each antibiotic, three files are provided:
+Pre-trained models for 29 antibiotics are deposited in Zenodo ([10.5281/zenodo.22572751](https://doi.org/10.5281/zenodo.22572751)). Download the archive and unzip it into `results/KG model parameters/`. For each antibiotic, three files are provided:
 
 - `{antibiotic}_posterior_params_2.5.npz` -- Bayesian posterior parameters (beta coefficients and intercept samples)
 - `{antibiotic}_logistic_model.pkl` -- Fitted logistic regression model

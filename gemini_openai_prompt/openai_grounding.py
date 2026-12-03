@@ -1,6 +1,9 @@
-# (gemini) zhanxw@PDS-558623 gemini.api % pwd
-# /Users/zhanxw/temp/gemini.api
-# conda env: gemini
+"""Query OpenAI o3 (Azure OpenAI, no web search) for every gene-antibiotic pair.
+
+Inputs (working directory): antibiotics_data.csv, genotype_data.csv. Set AZURE_OPENAI_API_KEY and
+replace YOUR-RESOURCE-NAME in the endpoint with your Azure OpenAI resource.
+Output: openai_results.json (one response per pair; the file also serves as a cache).
+"""
 import json
 
 
@@ -120,12 +123,12 @@ def run_openai(query):
     import base64
     from openai import AzureOpenAI
     endpoint = os.getenv(
-        "ENDPOINT_URL", "https://SFT-SwedenCentral.openai.azure.com/")
+        "ENDPOINT_URL", "https://YOUR-RESOURCE-NAME.openai.azure.com/")
     deployment = os.getenv("DEPLOYMENT_NAME", "o3")
     # Initialize Azure OpenAI client with key-based authentication
     subscription_key = os.getenv(
         "AZURE_OPENAI_API_KEY", "REPLACE_WITH_YOUR_KEY_VALUE_HERE")
-    endpoint = "https://SFT-SwedenCentral.openai.azure.com/openai/deployments/o3/chat/completions?api-version=2025-01-01-preview"
+    endpoint = "https://YOUR-RESOURCE-NAME.openai.azure.com/openai/deployments/o3/chat/completions?api-version=2025-01-01-preview"
     # SECURITY: do not hardcode API keys. subscription_key is read from the
     # AZURE_OPENAI_API_KEY environment variable above; set it before running.
     client = AzureOpenAI(

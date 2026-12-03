@@ -1,26 +1,35 @@
 # -*- coding: utf-8 -*-
 """
-OpenAI + DeepSeek KG matrix construction.
+Build the comparison knowledge graph from OpenAI o3 responses, graded with DeepSeek-R1.
 
-Mirrors gemini_deepseek_KGmatrix.py (lines 1-433) but replaces the Gemini input
-with OpenAI responses from openai_results.json. All downstream DeepSeek calls,
-filtering, normalization, and scoring logic are kept identical.
+Follows the same steps as gemini_deepseek_KGmatrix.py (exclusion phrases, grading with
+deepseek-r1:8b, label normalisation, keyword rules, re-prompting with deepseek-r1:14b),
+with the OpenAI responses as input. The grading prompt is the one used for the Gemini text,
+including its wording "response from Gemini".
+
+Input : OPENAI_RESULTS (default openai_results.json), the responses collected with
+        gemini_openai_prompt/openai_grounding.py.
+Output: openai_text_final_kg.csv and openai_final_kg.csv in BALLM_OUT_DIR (default results/).
 """
 
 import json
-import pandas as pd
+import os
 import re
-import requests
 import subprocess
-import matplotlib.pyplot as plt
-from matplotlib_venn import venn2
 from collections import Counter
-import seaborn as sns
-import numpy as np
+
+import pandas as pd
+
+# ---- configuration (override with environment variables) ----
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Ollama-compatible endpoint that serves deepseek-r1:8b and deepseek-r1:14b
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
+OUT_DIR = os.environ.get("BALLM_OUT_DIR", os.path.join(REPO, "results"))
+INPUT_FILE = os.environ.get("OPENAI_RESULTS", os.path.join(REPO, "openai_results.json"))
 
 
 # Open and read the JSON file from openai
-file_path = r'C:\Users\becky\OneDrive - University of Texas Southwestern\LLM\gemini.api\openai_results.json'
+file_path = INPUT_FILE
 with open(file_path, 'r') as file:
     openai_raw = json.load(file)
 
@@ -50,9 +59,6 @@ for key, raw_value in openai_raw.items():
             ]
         }
     }
-
-data["amikacin_K00984"]['candidates']['items'][0]['content']['parts']['items'][0]['text']
-data["gentamicin_K18324"]['candidates']['items'][0]['content']['parts']['items'][0]['text']
 
 
 # filter data: only keep results that find resistance path
@@ -105,38 +111,6 @@ for i, (key, value) in enumerate(filtered_data.items()):
     print(f"Evidence Found: {value['candidates']['items'][0]['content']['parts']['items'][0]['text']}\n")
 
 
-
-
-
-
-
-# Define the curl command
-cmd = [
-    "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
-    "-H", "Content-Type: application/json",
-    "-d", '{"model": "deepseek-r1:8b", "prompt": "Why is the sky blue?"}'
-]
-
-# Run the curl command and capture output
-result = subprocess.run(cmd, capture_output=True, text=True)
-
-response_text = result.stdout.strip().split("\n")  # Split by new lines
-sentence_parts = []
-for line in response_text:
-    try:
-        data = json.loads(line)  # Convert each line to a dictionary
-        if "response" in data:
-            sentence_parts.append(data["response"])  # Collect words
-    except json.JSONDecodeError:
-        continue  # Skip invalid lines
-
-# Join words into a full sentence
-full_sentence = " ".join(sentence_parts)
-print("Reconstructed Sentence:", full_sentence)
-
-
-
-
 summarized_results = {}
 for key, value in filtered_data.items():
     try:
@@ -171,7 +145,7 @@ for key, value in filtered_data.items():
 
         # Construct the curl command to send the prompt to DeepSeek
         cmd = [
-            "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
+            "curl", "-X", "POST", OLLAMA_URL,
             "-H", "Content-Type: application/json",
             "-d", json.dumps({"model": "deepseek-r1:8b", "prompt": prompt})
         ]
@@ -203,9 +177,6 @@ for key, value in filtered_data.items():
         summarized_results[key] = "Error processing"  # Handle missing or malformed data
 
 
-
-
-
 filtered_summarized_results = {key: value for key, value in summarized_results.items() if not value.startswith("No")}
 filtered_summarized_results = {
     key: value.replace('"', '')
@@ -230,7 +201,6 @@ normalized_filtered_results = {
     key: value.replace("Answer : Strong", "Strong")
     for key, value in normalized_filtered_results.items()
 }
-
 
 
 # Fix word Moderate
@@ -314,9 +284,6 @@ for key, value in list(unclear_classification.items()):
         del unclear_classification[key]
 
 
-
-
-
 # reprocess unclear_classification using DeepSeek
 updated_unclear_classification = {}
 
@@ -349,7 +316,7 @@ for key in unclear_classification.keys():
 
         # Construct the curl command to send the prompt to DeepSeek
         cmd = [
-            "curl", "-X", "POST", "https://ai.swmed.edu/ollama/api/generate",
+            "curl", "-X", "POST", OLLAMA_URL,
             "-H", "Content-Type: application/json",
             "-d", json.dumps({"model": deepseek_model, "prompt": prompt})
         ]
@@ -398,12 +365,6 @@ updated_unclear_classification = {
 }
 
 
-
-
-
-
-
-
 combined_evidence = {**clear_classification, **updated_unclear_classification}
 
 combined_evidence = {
@@ -411,11 +372,10 @@ combined_evidence = {
     for key, value in combined_evidence.items()
 }
 
-output_path = r"C:\Users\becky\OneDrive - University of Texas Southwestern\LLM\results\openai_text_final_kg.csv"
+output_path = os.path.join(OUT_DIR, "openai_text_final_kg.csv")
 # Example: {'row1': {'col1': 1, 'col2': 2}, 'row2': {'col1': 3, 'col2': 4}}
 df = pd.DataFrame.from_dict(combined_evidence, orient='index')
 df.to_csv(output_path)
-
 
 
 # Extract the first word from each value in combined_evidence (if the value is not empty)
@@ -423,7 +383,6 @@ first_words = [value.split()[0] for value in combined_evidence.values() if value
 
 # Count the frequency of each first word
 word_counts = Counter(first_words)
-
 
 
 # Create a list to hold our rows
@@ -455,5 +414,5 @@ final_KG = pd.DataFrame(rows)
 final_KG[['antibiotic', 'gene']] = final_KG['Key'].str.split('_', expand=True)
 
 
-output_path = r"C:\Users\becky\OneDrive - University of Texas Southwestern\LLM\results\openai_final_kg.csv"
+output_path = os.path.join(OUT_DIR, "openai_final_kg.csv")
 final_KG.to_csv(output_path, index=False)  # Set index=False if you don't want the row numbers
